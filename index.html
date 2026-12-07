@@ -45,6 +45,12 @@ button{font:inherit;cursor:pointer}
 .x{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--mute);font-size:20px}
 .add{margin-top:10px;min-height:44px;border-radius:10px;border:1px dashed var(--log);background:transparent;color:var(--ink);width:100%;font-size:15px}
 .reset{margin-top:18px;min-height:44px;border:0;background:transparent;color:var(--mute);text-decoration:underline;font-size:14px;padding:0}
+.veh{margin-top:10px;padding:12px;border-radius:10px;background:var(--bg);border:1px solid var(--line)}
+.veh .field{background:var(--card)}
+select.name{width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit;font-size:16px;padding:9px 10px}
+.chk{display:flex;align-items:center;gap:8px;margin:0!important;min-height:32px;cursor:pointer}
+.chk input{width:20px;height:20px;accent-color:var(--pink)}
+input[readonly]{color:var(--mute)}
 button:focus-visible,.name:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
 </style>
 <section class="band">
@@ -55,7 +61,7 @@ button:focus-visible,.name:focus-visible{outline:3px solid var(--pink);outline-o
   <div class="grid">
     <form class="panel" id="f" autocomplete="off">
       <h2>入力</h2>
-      <label for="sales">売上（税抜）</label>
+      <label for="sales">売上（税込）</label>
       <div class="field"><input id="sales" inputmode="numeric" value="1,000,000"><span>円</span></div>
 
       <div class="row2">
@@ -70,27 +76,30 @@ button:focus-visible,.name:focus-visible{outline:3px solid var(--pink);outline-o
       </div>
       <p class="hint">食数を入れると1食あたりの原価上限も出ます。</p>
 
-      <label for="logi">物流費</label>
+      <label for="logi">物流費（税込）</label>
       <div class="field"><input id="logi" inputmode="numeric" value="150,000"><span>円</span></div>
+      <div class="veh">
+        <label class="chk"><input type="checkbox" id="auto" checked> 車種の目安から自動計算</label>
+        <div class="row2">
+          <div>
+            <label for="car">車種</label>
+            <select id="car" class="name"></select>
+          </div>
+          <div>
+            <label for="cars">台数</label>
+            <div class="field"><input id="cars" inputmode="numeric" placeholder="自動"><span>台</span></div>
+          </div>
+        </div>
+        <p class="hint" id="vehHint"></p>
+      </div>
 
       <label>その他の費用（容器代・手数料など）</label>
       <div id="extras"></div>
       <button type="button" class="add" id="addBtn">＋ 費用を追加</button>
 
-      <label for="cur">現在の商品原価（比較用・任意）</label>
-      <div class="field"><input id="cur" inputmode="numeric" value="720,000"><span>円</span></div>
-
-      <div class="row2">
-        <div>
-          <label for="buy">仕入率</label>
-          <div class="field"><input id="buy" inputmode="decimal" value="70"><span>%</span></div>
-        </div>
-        <div>
-          <label for="tax">消費税率</label>
-          <div class="field"><input id="tax" inputmode="decimal" value="8"><span>%</span></div>
-        </div>
-      </div>
-      <p class="hint">掲載価格（税抜）＝ 1食あたり商品原価 ÷ 仕入率。食数の入力が必要です。</p>
+      <label for="buy">仕入率</label>
+      <div class="field"><input id="buy" inputmode="decimal" value="70"><span>%</span></div>
+      <p class="hint">掲載価格 ＝ 1食あたり商品原価 ÷ 仕入率。食数の入力が必要です。金額はすべて税込で扱います。</p>
 
       <button type="button" class="reset" id="resetBtn">初期値に戻す</button>
     </form>
@@ -123,7 +132,8 @@ tr.me td{font-weight:700;color:var(--pink)}
 <script>
 {
 const $=id=>document.getElementById(id);
-const DEF={sales:'1,000,000',rate:'10',qty:'1,000',logi:'150,000',cur:'720,000',buy:'70',tax:'8',extras:[{n:'容器代',v:'0'}]};
+const VEH=[{id:'kv',n:'通常軽バン',cap:250,p:10000},{id:'kvc',n:'保冷軽バン',cap:250,p:16000},{id:'t1',n:'1トン通常車',cap:800,p:13000}];
+const DEF={sales:'1,000,000',rate:'10',qty:'1,000',logi:'150,000',buy:'70',auto:true,car:'kv',cars:'',extras:[{n:'容器代',v:'0'}]};
 const yen=n=>Math.round(n).toLocaleString('ja-JP');
 const val=s=>{const n=parseFloat(String(s).replace(/[,，円\s]/g,'').replace(/[０-９．]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)));return isFinite(n)?n:0};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -135,21 +145,31 @@ function extraRow(n,v){
   $('extras').appendChild(d);
 }
 function load(s){
-  for(const k of ['sales','rate','qty','logi','cur','buy','tax'])$(k).value=s[k]??DEF[k];
+  for(const k of ['sales','rate','qty','logi','buy','car','cars'])$(k).value=s[k]??DEF[k];
+  $('auto').checked=s.auto??DEF.auto;
   $('extras').innerHTML='';(s.extras||[]).forEach(e=>extraRow(e.n,e.v));
 }
 function state(){
-  return{sales:$('sales').value,rate:$('rate').value,qty:$('qty').value,logi:$('logi').value,cur:$('cur').value,buy:$('buy').value,tax:$('tax').value,
+  return{sales:$('sales').value,rate:$('rate').value,qty:$('qty').value,logi:$('logi').value,buy:$('buy').value,auto:$('auto').checked,car:$('car').value,cars:$('cars').value,
     extras:[...document.querySelectorAll('.extra')].map(r=>({n:r.querySelector('.name').value,v:r.querySelector('.field input').value}))};
 }
 
+function veh(){
+  const v=VEH.find(x=>x.id===$('car').value)||VEH[0],Q=val($('qty').value);
+  const need=Q>0?Math.ceil(Q/v.cap):0, n=$('cars').value.trim()?val($('cars').value):need;
+  const inc=n*v.p;
+  const on=$('auto').checked;
+  $('logi').readOnly=on;$('car').disabled=!on;$('cars').disabled=!on;
+  if(on)$('logi').value=yen(inc);
+  $('vehHint').textContent=on?`${v.n}：1台${v.cap}食・${yen(v.p)}円（税込）→ 必要${need}台。${yen(n)}台 × ${yen(v.p)}円 ＝ ${yen(inc)}円（税込）を物流費に入れています。`:'オフのときは物流費を直接入力します。';
+}
 function calc(){
+  veh();
   const st=state();
   try{localStorage.setItem('costCeiling',JSON.stringify(st))}catch(e){}
-  const S=val(st.sales),r=val(st.rate)/100,Q=val(st.qty),L=val(st.logi),C=val(st.cur),B=val(st.buy)/100,T=val(st.tax)/100;
+  const S=val(st.sales),r=val(st.rate)/100,Q=val(st.qty),L=val(st.logi),B=val(st.buy)/100;
   const price=c=>B>0&&Q>0?c/Q/B:NaN;
   const pr=c=>{const x=price(c);return isFinite(x)?`${yen(x)} 円`:'—'};
-  const prT=c=>{const x=price(c);return isFinite(x)?`${yen(x*(1+T))} 円`:'—'};
   const ex=st.extras.map(e=>({n:e.n||'その他',v:val(e.v)}));
   const E=ex.reduce((a,b)=>a+b.v,0);
   const GP=S*r, cap=S-GP-L-E;
@@ -160,16 +180,11 @@ function calc(){
   let status='';
   if(cap<0){
     status=`<div class="status" style="border-color:var(--pink);color:var(--pink)">物流費とその他の費用だけで、粗利率${(r*100).toFixed(1)}%を守れる範囲を ${yen(-cap)} 円超えています。商品原価を0円にしても目標に届きません。</div>`;
-  }else if(C>0){
-    const diff=cap-C, gpNow=(S-L-E-C)/S*100;
-    status=diff>=0
-      ?`<div class="status" style="border-color:var(--ok);color:var(--ok)">現在の商品原価は上限内です。あと ${yen(diff)} 円${Q>0?`（1食 ${yen(diff/Q)} 円）`:''}まで原価をかけられます。現在の粗利率は ${gpNow.toFixed(1)}% です。</div>`
-      :`<div class="status" style="border-color:var(--pink);color:var(--pink)">現在の商品原価は上限を ${yen(-diff)} 円${Q>0?`（1食 ${yen(-diff/Q)} 円）`:''}超えています。現在の粗利率は ${gpNow.toFixed(1)}% です。</div>`;
   }
   const rates=[5,8,10,12,15,20];
   if(!rates.includes(+(r*100).toFixed(2)))rates.push(+(r*100).toFixed(2));
   rates.sort((a,b)=>a-b);
-  const rows=rates.map(p=>{const c=S*(1-p/100)-L-E;return`<tr class="${Math.abs(p-r*100)<1e-9?'me':''}"><td>${p}%</td><td class="num">${yen(S*p/100)} 円</td><td class="num">${yen(c)} 円</td><td class="num">${(c/S*100).toFixed(1)}%</td>${Q>0?`<td class="num">${yen(c/Q)} 円</td><td class="num">${prT(c)}</td>`:''}</tr>`}).join('');
+  const rows=rates.map(p=>{const c=S*(1-p/100)-L-E;return`<tr class="${Math.abs(p-r*100)<1e-9?'me':''}"><td>${p}%</td><td class="num">${yen(S*p/100)} 円</td><td class="num">${yen(c)} 円</td><td class="num">${(c/S*100).toFixed(1)}%</td>${Q>0?`<td class="num">${yen(c/Q)} 円</td><td class="num">${pr(c)}</td>`:''}</tr>`}).join('');
 
   res.innerHTML=`
   <div class="big">
@@ -185,13 +200,19 @@ function calc(){
   <div class="panel" style="margin-top:16px">
     <h2>お弁当デリ掲載価格（1食あたり）</h2>
     ${Q>0&&B>0?`<div class="scroll" style="overflow-x:auto"><table>
-      <thead><tr><th></th><th>商品原価</th><th>掲載価格(税抜)</th><th>掲載価格(税込)</th></tr></thead>
+      <thead><tr><th></th><th>商品原価</th><th>掲載価格</th></tr></thead>
       <tbody>
-        <tr class="me"><td>上限原価から</td><td class="num">${yen(Math.max(cap,0)/Q)} 円</td><td class="num">${pr(Math.max(cap,0))}</td><td class="num">${prT(Math.max(cap,0))}</td></tr>
-        ${C>0?`<tr><td>現在の原価から</td><td class="num">${yen(C/Q)} 円</td><td class="num">${pr(C)}</td><td class="num">${prT(C)}</td></tr>`:''}
+        <tr class="me"><td>上限原価から</td><td class="num">${yen(Math.max(cap,0)/Q)} 円</td><td class="num">${pr(Math.max(cap,0))}</td></tr>
       </tbody></table></div>
-      <p class="hint">仕入率 ${(B*100).toFixed(1)}%・消費税 ${(T*100).toFixed(1)}%（税込は1円未満四捨五入）。掲載価格をこの金額以下にすれば、1食あたり原価が上限内に収まります。</p>`
+      <p class="hint">仕入率 ${(B*100).toFixed(1)}%（1円未満四捨五入）。掲載価格をこの金額以下にすれば、1食あたり原価が上限内に収まります。</p>`
     :`<p class="warn" style="margin:0">食数と仕入率を入力すると掲載価格が表示されます。</p>`}
+  </div>
+  <div class="panel" style="margin-top:16px">
+    <h2>車種別の物流費目安（${Q>0?yen(Q)+'食':'食数未入力'}）</h2>
+    ${Q>0?`<div class="scroll" style="overflow-x:auto"><table>
+      <thead><tr><th>車種</th><th>台数</th><th>物流費</th><th>1食あたり</th><th>原価上限/食</th></tr></thead>
+      <tbody>${VEH.map(v=>{const n=Math.ceil(Q/v.cap),inc=n*v.p,c=S*(1-r)-inc-E;return`<tr class="${$('auto').checked&&v.id===$('car').value?'me':''}"><td>${v.n}</td><td class="num">${n}台</td><td class="num">${yen(inc)} 円</td><td class="num">${yen(inc/Q)} 円</td><td class="num">${yen(c/Q)} 円</td></tr>`}).join('')}</tbody>
+    </table></div><p class="hint">目安：通常軽バン・保冷軽バンは1台250食、1トン通常車は1台800食。金額は税込の参考価格です。</p>`:'<p class="warn" style="margin:0">食数を入力すると車種ごとの比較が出ます。</p>'}
   </div>
   <div class="panel" style="margin-top:16px">
     <h2>売上 ${yen(S)} 円の内訳</h2>
@@ -211,17 +232,19 @@ function calc(){
   <div class="panel" style="margin-top:16px">
     <h2>粗利率を変えた場合の商品原価の上限</h2>
     <div class="scroll" style="overflow-x:auto"><table>
-      <thead><tr><th>粗利率</th><th>粗利</th><th>原価上限</th><th>原価率</th>${Q>0?'<th>1食あたり</th><th>掲載価格(税込)</th>':''}</tr></thead>
+      <thead><tr><th>粗利率</th><th>粗利</th><th>原価上限</th><th>原価率</th>${Q>0?'<th>1食あたり</th><th>掲載価格</th>':''}</tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
   </div>`;
 }
 
 function fmt(e){
-  const t=e.target;if(t.tagName!=='INPUT'||t.classList.contains('name')||t.id==='rate'||t.id==='buy'||t.id==='tax')return;
+  const t=e.target;if(t.tagName!=='INPUT'||t.classList.contains('name')||t.id==='rate'||t.id==='buy'||t.type==='checkbox')return;
   const n=val(t.value);if(t.value.trim()!=='')t.value=yen(n);
 }
+$('car').innerHTML=VEH.map(v=>`<option value="${v.id}">${v.n}（${v.cap}食・${yen(v.p)}円）</option>`).join('');
 $('f').addEventListener('input',calc);
+$('f').addEventListener('change',calc);
 $('f').addEventListener('change',fmt);
 $('f').addEventListener('submit',e=>e.preventDefault());
 $('addBtn').onclick=()=>{extraRow('','0');calc();const r=$('extras').lastChild;r&&r.querySelector('.name').focus()};

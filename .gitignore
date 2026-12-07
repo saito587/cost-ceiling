@@ -1,0 +1,7 @@
+# Publish only index.html (this is the Downloads folder; ignore everything else)
+*
+!.gitignore
+!index.html
+# Never commit credentials
+github_login.txt
+**/github_login.txt

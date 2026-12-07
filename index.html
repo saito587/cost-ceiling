@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>商品原価の上限計算</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 実務の計算ツール。落ち着いて、数字がすぐ読める
+   IDEA: 売上という一本の帯を「物流費・商品原価・粗利」に切り分ける定規
+   PICTURE: 大きな上限額と、売上100%の内訳バー
+   COLOUR and TYPE: ice #dff1f7 / ink #06222e / pink #ff2e7e、Inter + Noto Sans JP
+   LAYOUT: 左に入力、右に結果（狭い画面では結果→入力の順に縦積み） */
+:root{color-scheme:light dark;--bg:light-dark(#dff1f7,#06222e);--card:light-dark(#ffffff,#0c3242);--ink:light-dark(#06222e,#e4f3f8);--mute:light-dark(#4b6a76,#9fbfcb);--line:light-dark(#c3dde6,#1d4a5c);--pink:#ff2e7e;--log:light-dark(#7aa9bb,#4f8aa0);--cost:light-dark(#06222e,#cfe9f2);--ok:light-dark(#00875a,#3ad29a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,"Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+h1{font-size:clamp(28px,4vw,42px);line-height:1.1;margin:0 0 6px;text-wrap:balance;font-weight:700}
+.lead{margin:0;color:var(--mute);max-width:66ch}
+.grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;margin-top:24px;align-items:start}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}.res{order:-1}}
+.panel{background:var(--card);border-radius:14px;padding:22px;border:1px solid var(--line)}
+.panel h2{font-size:17px;margin:0 0 14px}
+label{display:block;font-size:14px;font-weight:600;margin:14px 0 6px}
+label:first-of-type{margin-top:0}
+.field{display:flex;align-items:center;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:0 12px}
+.field:focus-within{outline:3px solid var(--pink);outline-offset:1px}
+.field input{flex:1;border:0;background:transparent;color:var(--ink);font:inherit;font-size:16px;padding:11px 0;text-align:right;outline:none;font-variant-numeric:tabular-nums}
+.field span{color:var(--mute);font-size:14px;padding-left:8px;white-space:nowrap}
+.hint{font-size:13px;color:var(--mute);margin:4px 0 0}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.extra{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 44px;gap:8px;margin-top:8px;align-items:center}
+.extra .name{border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit;font-size:16px;padding:11px 12px}
+button{font:inherit;cursor:pointer}
+.x{width:44px;height:44px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--mute);font-size:20px}
+.add{margin-top:10px;min-height:44px;border-radius:10px;border:1px dashed var(--log);background:transparent;color:var(--ink);width:100%;font-size:15px}
+.reset{margin-top:18px;min-height:44px;border:0;background:transparent;color:var(--mute);text-decoration:underline;font-size:14px;padding:0}
+button:focus-visible,.name:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+</style>
+<section class="band">
+<div class="wrap">
+  <h1>粗利率を守れる商品原価はいくらまでか</h1>
+  <p class="lead">売上を固定したまま、物流費などの費用を差し引いて、目標の粗利率（初期値10%）を確保できる商品原価の上限を計算します。入力するとすぐ再計算されます。</p>
+
+  <div class="grid">
+    <form class="panel" id="f" autocomplete="off">
+      <h2>入力</h2>
+      <label for="sales">売上（税抜）</label>
+      <div class="field"><input id="sales" inputmode="numeric" value="1,000,000"><span>円</span></div>
+
+      <div class="row2">
+        <div>
+          <label for="rate">目標粗利率</label>
+          <div class="field"><input id="rate" inputmode="decimal" value="10"><span>%</span></div>
+        </div>
+        <div>
+          <label for="qty">食数（任意）</label>
+          <div class="field"><input id="qty" inputmode="numeric" value="1,000"><span>食</span></div>
+        </div>
+      </div>
+      <p class="hint">食数を入れると1食あたりの原価上限も出ます。</p>
+
+      <label for="logi">物流費</label>
+      <div class="field"><input id="logi" inputmode="numeric" value="150,000"><span>円</span></div>
+
+      <label>その他の費用（容器代・手数料など）</label>
+      <div id="extras"></div>
+      <button type="button" class="add" id="addBtn">＋ 費用を追加</button>
+
+      <label for="cur">現在の商品原価（比較用・任意）</label>
+      <div class="field"><input id="cur" inputmode="numeric" value="720,000"><span>円</span></div>
+
+      <div class="row2">
+        <div>
+          <label for="buy">仕入率</label>
+          <div class="field"><input id="buy" inputmode="decimal" value="70"><span>%</span></div>
+        </div>
+        <div>
+          <label for="tax">消費税率</label>
+          <div class="field"><input id="tax" inputmode="decimal" value="8"><span>%</span></div>
+        </div>
+      </div>
+      <p class="hint">掲載価格（税抜）＝ 1食あたり商品原価 ÷ 仕入率。食数の入力が必要です。</p>
+
+      <button type="button" class="reset" id="resetBtn">初期値に戻す</button>
+    </form>
+
+    <div class="res" id="res"></div>
+  </div>
+  <p class="hint" style="margin-top:14px">初期表示の金額はサンプルです。計算式：商品原価の上限 ＝ 売上 ×（1 − 目標粗利率）− 物流費 − その他の費用</p>
+</div>
+</section>
+
+<style>
+.big{background:var(--ink);color:var(--bg);border-radius:14px;padding:24px}
+.big .k{font-size:14px;opacity:.8;margin:0}
+.big .v{font-size:clamp(36px,6vw,60px);font-weight:700;line-height:1.05;margin:4px 0 10px;font-variant-numeric:tabular-nums}
+.big .sub{display:flex;flex-wrap:wrap;gap:8px 28px;font-size:15px}
+.big .sub b{font-size:20px;display:block}
+.bar{display:flex;height:46px;border-radius:10px;overflow:hidden;margin:20px 0 10px;background:var(--line)}
+.bar div{transition:width .3s}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.status{margin-top:16px;border-radius:12px;padding:14px 16px;font-weight:600;border:2px solid}
+.panel table{width:100%;border-collapse:collapse;font-size:15px}
+.panel th,.panel td{padding:9px 6px;border-bottom:1px solid var(--line);text-align:right}
+.panel th:first-child,.panel td:first-child{text-align:left}
+.panel th{font-size:13px;color:var(--mute);font-weight:600}
+tr.me td{font-weight:700;color:var(--pink)}
+.warn{color:var(--pink);font-weight:600}
+</style>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const DEF={sales:'1,000,000',rate:'10',qty:'1,000',logi:'150,000',cur:'720,000',buy:'70',tax:'8',extras:[{n:'容器代',v:'0'}]};
+const yen=n=>Math.round(n).toLocaleString('ja-JP');
+const val=s=>{const n=parseFloat(String(s).replace(/[,，円\s]/g,'').replace(/[０-９．]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)));return isFinite(n)?n:0};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function extraRow(n,v){
+  const d=document.createElement('div');d.className='extra';
+  d.innerHTML=`<input class="name" aria-label="費用名" value="${esc(n)}"><div class="field"><input aria-label="金額" inputmode="numeric" value="${esc(v)}"><span>円</span></div><button type="button" class="x" aria-label="この費用を削除">×</button>`;
+  d.querySelector('.x').onclick=()=>{d.remove();calc()};
+  $('extras').appendChild(d);
+}
+function load(s){
+  for(const k of ['sales','rate','qty','logi','cur','buy','tax'])$(k).value=s[k]??DEF[k];
+  $('extras').innerHTML='';(s.extras||[]).forEach(e=>extraRow(e.n,e.v));
+}
+function state(){
+  return{sales:$('sales').value,rate:$('rate').value,qty:$('qty').value,logi:$('logi').value,cur:$('cur').value,buy:$('buy').value,tax:$('tax').value,
+    extras:[...document.querySelectorAll('.extra')].map(r=>({n:r.querySelector('.name').value,v:r.querySelector('.field input').value}))};
+}
+
+function calc(){
+  const st=state();
+  try{localStorage.setItem('costCeiling',JSON.stringify(st))}catch(e){}
+  const S=val(st.sales),r=val(st.rate)/100,Q=val(st.qty),L=val(st.logi),C=val(st.cur),B=val(st.buy)/100,T=val(st.tax)/100;
+  const price=c=>B>0&&Q>0?c/Q/B:NaN;
+  const pr=c=>{const x=price(c);return isFinite(x)?`${yen(x)} 円`:'—'};
+  const prT=c=>{const x=price(c);return isFinite(x)?`${yen(x*(1+T))} 円`:'—'};
+  const ex=st.extras.map(e=>({n:e.n||'その他',v:val(e.v)}));
+  const E=ex.reduce((a,b)=>a+b.v,0);
+  const GP=S*r, cap=S-GP-L-E;
+  const res=$('res');
+  if(S<=0){res.innerHTML='<div class="panel"><p class="warn" style="margin:0">売上を入力してください。</p></div>';return}
+  const pct=x=>Math.max(0,x/S*100);
+  const capPct=cap/S*100;
+  let status='';
+  if(cap<0){
+    status=`<div class="status" style="border-color:var(--pink);color:var(--pink)">物流費とその他の費用だけで、粗利率${(r*100).toFixed(1)}%を守れる範囲を ${yen(-cap)} 円超えています。商品原価を0円にしても目標に届きません。</div>`;
+  }else if(C>0){
+    const diff=cap-C, gpNow=(S-L-E-C)/S*100;
+    status=diff>=0
+      ?`<div class="status" style="border-color:var(--ok);color:var(--ok)">現在の商品原価は上限内です。あと ${yen(diff)} 円${Q>0?`（1食 ${yen(diff/Q)} 円）`:''}まで原価をかけられます。現在の粗利率は ${gpNow.toFixed(1)}% です。</div>`
+      :`<div class="status" style="border-color:var(--pink);color:var(--pink)">現在の商品原価は上限を ${yen(-diff)} 円${Q>0?`（1食 ${yen(-diff/Q)} 円）`:''}超えています。現在の粗利率は ${gpNow.toFixed(1)}% です。</div>`;
+  }
+  const rates=[5,8,10,12,15,20];
+  if(!rates.includes(+(r*100).toFixed(2)))rates.push(+(r*100).toFixed(2));
+  rates.sort((a,b)=>a-b);
+  const rows=rates.map(p=>{const c=S*(1-p/100)-L-E;return`<tr class="${Math.abs(p-r*100)<1e-9?'me':''}"><td>${p}%</td><td class="num">${yen(S*p/100)} 円</td><td class="num">${yen(c)} 円</td><td class="num">${(c/S*100).toFixed(1)}%</td>${Q>0?`<td class="num">${yen(c/Q)} 円</td><td class="num">${prT(c)}</td>`:''}</tr>`}).join('');
+
+  res.innerHTML=`
+  <div class="big">
+    <p class="k">商品原価の上限</p>
+    <p class="v">${yen(Math.max(cap,0))} 円</p>
+    <div class="sub">
+      ${Q>0?`<div>1食あたり<b class="num">${yen(Math.max(cap,0)/Q)} 円</b></div>`:''}
+      <div>売上に対する原価率<b class="num">${Math.max(capPct,0).toFixed(1)}%</b></div>
+      <div>確保する粗利<b class="num">${yen(GP)} 円</b></div>
+    </div>
+  </div>
+  ${status}
+  <div class="panel" style="margin-top:16px">
+    <h2>お弁当デリ掲載価格（1食あたり）</h2>
+    ${Q>0&&B>0?`<div class="scroll" style="overflow-x:auto"><table>
+      <thead><tr><th></th><th>商品原価</th><th>掲載価格(税抜)</th><th>掲載価格(税込)</th></tr></thead>
+      <tbody>
+        <tr class="me"><td>上限原価から</td><td class="num">${yen(Math.max(cap,0)/Q)} 円</td><td class="num">${pr(Math.max(cap,0))}</td><td class="num">${prT(Math.max(cap,0))}</td></tr>
+        ${C>0?`<tr><td>現在の原価から</td><td class="num">${yen(C/Q)} 円</td><td class="num">${pr(C)}</td><td class="num">${prT(C)}</td></tr>`:''}
+      </tbody></table></div>
+      <p class="hint">仕入率 ${(B*100).toFixed(1)}%・消費税 ${(T*100).toFixed(1)}%（税込は1円未満四捨五入）。掲載価格をこの金額以下にすれば、1食あたり原価が上限内に収まります。</p>`
+    :`<p class="warn" style="margin:0">食数と仕入率を入力すると掲載価格が表示されます。</p>`}
+  </div>
+  <div class="panel" style="margin-top:16px">
+    <h2>売上 ${yen(S)} 円の内訳</h2>
+    <div class="bar" role="img" aria-label="売上の内訳">
+      <div style="width:${pct(L)}%;background:var(--log)"></div>
+      <div style="width:${pct(E)}%;background:repeating-linear-gradient(45deg,var(--log),var(--log) 6px,var(--line) 6px,var(--line) 12px)"></div>
+      <div style="width:${pct(cap)}%;background:var(--cost)"></div>
+      <div style="width:${pct(GP)}%;background:var(--pink)"></div>
+    </div>
+    <div class="legend">
+      <span><i style="background:var(--log)"></i>物流費 <span class="num">${yen(L)} 円（${pct(L).toFixed(1)}%）</span></span>
+      <span><i style="background:repeating-linear-gradient(45deg,var(--log),var(--log) 3px,var(--line) 3px,var(--line) 6px)"></i>その他 <span class="num">${yen(E)} 円（${pct(E).toFixed(1)}%）</span></span>
+      <span><i style="background:var(--cost)"></i>商品原価の上限 <span class="num">${yen(Math.max(cap,0))} 円</span></span>
+      <span><i style="background:var(--pink)"></i>粗利 <span class="num">${yen(GP)} 円（${(r*100).toFixed(1)}%）</span></span>
+    </div>
+  </div>
+  <div class="panel" style="margin-top:16px">
+    <h2>粗利率を変えた場合の商品原価の上限</h2>
+    <div class="scroll" style="overflow-x:auto"><table>
+      <thead><tr><th>粗利率</th><th>粗利</th><th>原価上限</th><th>原価率</th>${Q>0?'<th>1食あたり</th><th>掲載価格(税込)</th>':''}</tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+  </div>`;
+}
+
+function fmt(e){
+  const t=e.target;if(t.tagName!=='INPUT'||t.classList.contains('name')||t.id==='rate'||t.id==='buy'||t.id==='tax')return;
+  const n=val(t.value);if(t.value.trim()!=='')t.value=yen(n);
+}
+$('f').addEventListener('input',calc);
+$('f').addEventListener('change',fmt);
+$('f').addEventListener('submit',e=>e.preventDefault());
+$('addBtn').onclick=()=>{extraRow('','0');calc();const r=$('extras').lastChild;r&&r.querySelector('.name').focus()};
+$('resetBtn').onclick=()=>{load(DEF);calc()};
+
+let saved=null;try{saved=JSON.parse(localStorage.getItem('costCeiling'))}catch(e){}
+load(saved&&saved.sales!=null?saved:DEF);
+calc();
+}
+</script>
+</body>
+</html>
